@@ -47,6 +47,10 @@ def main(argv=None):
                    help="models OpenRouter routes to if the main one is rate-limited")
     p.add_argument("--reasoning", default="none", help="none | low | medium | high (provider support varies)")
     p.add_argument("--display", default=None, help="Linux only: X display to control, e.g. :2 for a Xephyr sandbox")
+    p.add_argument("--backend", choices=["auto", "x11", "kwin"], default="auto",
+                   help="Linux: x11 (mss + XTest) or kwin (KDE Plasma Wayland: ScreenShot2 + libei); "
+                        "auto picks kwin on a Plasma Wayland session when kwin-mcp is installed")
+    p.add_argument("--screen", default=None, help="kwin backend: output to control, e.g. DP-1 (default: the one at 0,0)")
     p.add_argument("--max-steps", type=int, default=40)
     p.add_argument("--confirm-seconds", type=float, default=3.0)
     p.add_argument("--overlay", dest="overlay", action="store_true", default=None,
@@ -64,6 +68,15 @@ def main(argv=None):
 
     if args.display:
         os.environ["DISPLAY"] = args.display
+    from . import kwin
+    backend = getattr(args, "backend", "auto") or "auto"
+    if backend == "auto":
+        backend = "kwin" if not args.display and kwin.available()[0] else "x11"
+    elif backend == "kwin" and not kwin.available()[0]:
+        sys.exit(f"--backend kwin: {kwin.available()[1]}")
+    if backend == "kwin":
+        os.environ["OPENDIVE_BACKEND"] = "kwin"
+        os.environ["QT_QPA_PLATFORM"] = "xcb"   # the pill runs under XWayland: positioned, click-through
     from . import platform as plat
     for w in plat.check_environment():
         print(f"⚠ {w}")
@@ -114,9 +127,14 @@ def main(argv=None):
         except ModelError as e:
             print(f"[safety reviewer disabled: {e}] (rules + confirmation countdown still apply)")
 
+    grabber = mouse_ctl = keyboard_ctl = None
+    if backend == "kwin":
+        out = kwin.pick_output(getattr(args, "screen", None))
+        print(f"[kwin backend: output {out.name} {out.width}x{out.height}+{out.x}+{out.y}]")
+        grabber, mouse_ctl, keyboard_ctl = kwin.KWinGrabber(out), kwin.KWinMouse(), kwin.KWinKeyboard()
     stream = ScreenStream(fps=6 if args.speed == "fastest" else 4, max_side=sp["max_side"],
-                          display=args.display).start()
-    ex = Executor(stream.to_screen, cursor_speed=sp["cursor"])
+                          display=args.display, grabber=grabber).start()
+    ex = Executor(stream.to_screen, cursor_speed=sp["cursor"], mouse_ctl=mouse_ctl, keyboard_ctl=keyboard_ctl)
     ex.start_listeners()
     inbox: queue.Queue = queue.Queue()
     ov = Overlay(args.overlay, display=args.display, on_stop=lambda: ex.stopped.set(),
