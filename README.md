@@ -358,8 +358,22 @@ text field, types mixed text (including non-ASCII on Windows/macOS), and replace
 select-all shortcut. Unicode typing on Linux is verified in Chrome (`Hello, Wörld! — naïve ✓ 日本`
 arrives exactly).
 
-Wayland: OpenDive needs X11 (or apps running under XWayland). Native Wayland would need portal-based
-capture and input; it's on the roadmap.
+**KDE Plasma on Wayland** has its own backend (`--backend kwin`, picked automatically on a Plasma
+Wayland session when it's installed). It captures one output through KWin's ScreenShot2 D-Bus interface
+(about 20-30 ms per 1080p frame) and sends mouse and keyboard through libei (KWin's EIS), using
+[kwin-mcp](https://github.com/isac322/kwin-mcp)'s input client. Keys are looked up in your own layout
+through XWayland's keymap, so `z`, `ctrl+z` and AltGr characters land correctly on non-US layouts;
+characters the layout lacks are pasted with `wl-copy`. Choose the screen with `--screen DP-1`
+(default: the output at 0,0).
+
+```bash
+uv pip install -p .venv -e ".[ui,kde]"    # dbus-python needs the distro package or dbus dev headers
+.venv/bin/opendive --backend kwin --screen DP-1 "open the app menu, start Kate and type hello"
+```
+
+On the kwin backend, *you take over* only notices input to XWayland windows; the pill's Stop button
+and Ctrl+C in the terminal always work. Other Wayland desktops still need X11 or XWayland apps:
+native capture and input there would need the portal path.
 
 **macOS permissions.** Give your terminal (or the Python that runs OpenDive) these three permissions in
 System Settings → Privacy & Security: **Screen Recording** (to see), **Accessibility** (to click and type),
@@ -436,7 +450,8 @@ tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 
 ## Limitations and roadmap
 
-- Linux needs X11 (or XWayland apps); native Wayland needs a portal-based capture and input path.
+- Linux needs X11 (or XWayland apps), except KDE Plasma on Wayland (`--backend kwin`); other Wayland
+  desktops need a portal-based capture and input path.
 - The benchmark suites run on Linux only (they use a Xephyr sandbox). Windows and macOS are covered by
   CI unit and smoke tests, but haven't been benchmarked with a live model yet.
 - The Qt HUD has been checked on Linux (X11, with and without a compositor) and renders headless in tests;
@@ -453,7 +468,7 @@ tests/                unit tests, per-OS smoke test, sandbox end-to-end test
 - Next steps:
   - accessibility-tree (AT-SPI) hints to complement pixels
   - a persistent warm session per open model (like the Claude CLI backend)
-  - native Wayland support
+  - native Wayland support beyond KDE Plasma (portals), and user-takeover detection on the kwin backend
   - a larger task suite
 
 ## Disclaimer

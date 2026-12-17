@@ -25,6 +25,8 @@ def desktop_description() -> str:
     if SYSTEM == "macos":
         return f"macOS {_platform.mac_ver()[0] or ''}".strip()
     de = os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "Linux"
+    if os.environ.get("OPENDIVE_BACKEND") == "kwin":
+        return f"{de} on Wayland"
     return f"{de} on X11"
 
 
@@ -52,12 +54,13 @@ def overlay_default() -> bool:
 def check_environment() -> list[str]:
     """Human-readable warnings about things that will stop OpenDive from working."""
     warn = []
-    if SYSTEM == "linux":
+    if SYSTEM == "linux" and os.environ.get("OPENDIVE_BACKEND") != "kwin":
         if os.environ.get("XDG_SESSION_TYPE") == "wayland" and not os.environ.get("DISPLAY"):
             warn.append("Wayland session without XWayland DISPLAY: capture and input need X11. "
                         "Log in with an X11 session (or run apps under XWayland).")
         elif os.environ.get("XDG_SESSION_TYPE") == "wayland":
-            warn.append("Wayland session: only XWayland windows can be seen and controlled. An X11 session works best.")
+            warn.append("Wayland session: only XWayland windows can be seen and controlled. An X11 session works best"
+                        " (on KDE Plasma: pip install kwin-mcp for --backend kwin).")
         if not os.environ.get("DISPLAY"):
             warn.append("DISPLAY is not set.")
     if SYSTEM == "macos":

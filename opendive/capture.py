@@ -37,8 +37,9 @@ class Frame:
 
 class ScreenStream:
     def __init__(self, fps: float = 4.0, max_side: int = 1280, keep: int = 120,
-                 diff_threshold: float = 1.5, display: str | None = None):
+                 diff_threshold: float = 1.5, display: str | None = None, grabber=None):
         self.fps = fps
+        self.grabber = grabber    # None = mss; else an object with .output (x, y, width, height) and .grab()
         self.max_side = max_side
         self.diff_threshold = diff_threshold
         self.display = display
@@ -98,47 +99,56 @@ class ScreenStream:
 
     # -- capture thread --------------------------------------------------
     def _run(self):
+        if self.grabber is not None:          # e.g. KWin ScreenShot2 on a Plasma Wayland session
+            o = self.grabber.output
+            self.screen_w, self.screen_h = o.width, o.height
+            self.offset = (o.x, o.y)
+            self._loop(self.grabber.grab)
+            return
         kw = {"display": self.display.encode()} if self.display else {}
         with mss.mss(**kw) as sct:
             mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
             self.screen_w, self.screen_h = mon["width"], mon["height"]
             self.offset = (mon["left"], mon["top"])
-            self.scale = max(1.0, max(self.screen_w, self.screen_h) / self.max_side)
-            period = 1.0 / self.fps
-            last_forced = 0.0
-            while not self._stop.is_set():
-                t0 = time.monotonic()
-                forced = self._want.is_set()
-                self._want.clear()
-                raw = sct.grab(mon)
-                bgra = raw.bgra
-                # Exact comparison: a mean-diff on a thumbnail missed small changes
-                # (typed characters, a list scrolling) and left the model on stale frames.
-                cmp, arr = self._masked(raw)      # OpenDive's own HUD doesn't count as a change
-                changed = cmp != self._prev_cmp
-                if changed:
-                    self._prev_cmp = cmp
-                    # Settle detection ignores tiny changes (blinking caret, tab spinner,
-                    # small animations) that would otherwise keep a page "busy" forever.
-                    if arr is None:
-                        arr = np.frombuffer(bgra, np.uint8).reshape(raw.height, raw.width, 4)
-                    small = arr[::4, ::4, :3]
-                    if self._prev_small is None or np.any(small != self._prev_small, axis=2).mean() > self.significant_frac:
-                        self.last_significant_t = t0
-                    self._prev_small = small.copy()
-                if changed or forced or t0 - last_forced > 2.0:
-                    img = Image.frombytes("RGB", raw.size, bgra, "raw", "BGRX")
-                    # Resize to the model's size in *logical* units: on macOS Retina the grab is
-                    # 2x the point coordinates the mouse uses, so always map from logical size.
-                    target = (round(self.screen_w / self.scale), round(self.screen_h / self.scale))
-                    if img.size != target:
-                        img = img.resize(target, Image.BILINEAR)
-                    with self._lock:
-                        self.frames.append(Frame(t0, img))
-                    self._prev = bgra
-                    last_forced = t0
-                self._ready.set()
-                self._want.wait(max(0.0, period - (time.monotonic() - t0)))
+            self._loop(lambda: sct.grab(mon))
+
+    def _loop(self, grab):
+        self.scale = max(1.0, max(self.screen_w, self.screen_h) / self.max_side)
+        period = 1.0 / self.fps
+        last_forced = 0.0
+        while not self._stop.is_set():
+            t0 = time.monotonic()
+            forced = self._want.is_set()
+            self._want.clear()
+            raw = grab()
+            bgra = raw.bgra
+            # Exact comparison: a mean-diff on a thumbnail missed small changes
+            # (typed characters, a list scrolling) and left the model on stale frames.
+            cmp, arr = self._masked(raw)      # OpenDive's own HUD doesn't count as a change
+            changed = cmp != self._prev_cmp
+            if changed:
+                self._prev_cmp = cmp
+                # Settle detection ignores tiny changes (blinking caret, tab spinner,
+                # small animations) that would otherwise keep a page "busy" forever.
+                if arr is None:
+                    arr = np.frombuffer(bgra, np.uint8).reshape(raw.height, raw.width, 4)
+                small = arr[::4, ::4, :3]
+                if self._prev_small is None or np.any(small != self._prev_small, axis=2).mean() > self.significant_frac:
+                    self.last_significant_t = t0
+                self._prev_small = small.copy()
+            if changed or forced or t0 - last_forced > 2.0:
+                img = Image.frombytes("RGB", raw.size, bgra, "raw", "BGRX")
+                # Resize to the model's size in *logical* units: on macOS Retina the grab is
+                # 2x the point coordinates the mouse uses, so always map from logical size.
+                target = (round(self.screen_w / self.scale), round(self.screen_h / self.scale))
+                if img.size != target:
+                    img = img.resize(target, Image.BILINEAR)
+                with self._lock:
+                    self.frames.append(Frame(t0, img))
+                self._prev = bgra
+                last_forced = t0
+            self._ready.set()
+            self._want.wait(max(0.0, period - (time.monotonic() - t0)))
 
     # -- consumers -------------------------------------------------------
     def latest(self) -> Frame:

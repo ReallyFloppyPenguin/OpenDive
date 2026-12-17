@@ -9,6 +9,7 @@ Skydive rules reproduced here:
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 
@@ -131,13 +132,14 @@ class Stopped(Exception):
 
 
 class Executor:
-    def __init__(self, to_screen, cursor_speed: float = 6000.0, type_delay: float = 0.004):
+    def __init__(self, to_screen, cursor_speed: float = 6000.0, type_delay: float = 0.004,
+                 mouse_ctl=None, keyboard_ctl=None):
         self.to_screen = to_screen
         self.cursor_speed = cursor_speed
         self.type_delay = type_delay
-        self.m = mouse.Controller()
+        self.m = mouse_ctl or mouse.Controller()
         from .platform import make_keyboard
-        self.kb = make_keyboard()
+        self.kb = keyboard_ctl or make_keyboard()
         self._injecting_until = 0.0
         self._last_injected_pos = None
         self.paused = threading.Event()       # set while the user is driving
@@ -178,6 +180,8 @@ class Executor:
             l.stop()
         if hasattr(self.kb, "close"):
             self.kb.close()
+        if hasattr(self.m, "close"):
+            self.m.close()
 
     def wait_user_idle(self, idle: float = 1.5):
         """Block while the user is driving; return once they've been idle `idle` s."""
@@ -233,6 +237,17 @@ class Executor:
         self._inject(); self.m.scroll(dx, dy)
 
     def type(self, text: str):
+        if hasattr(self.kb, "text"):          # backends with their own text input (kwin)
+            for part in re.split(r"([\n\t])", text):
+                self._check()
+                self._inject(0.3 + 0.01 * len(part))
+                if part == "\n":
+                    self.kb.combo("enter")
+                elif part == "\t":
+                    self.kb.combo("tab")
+                elif part:
+                    self.kb.text(part)
+            return
         for ch in text:
             self._check()
             self._inject(0.2)
