@@ -30,7 +30,7 @@ def main(argv=None):
     p.add_argument("--voice", action="store_true", help="listen on the microphone, with live transcription")
     p.add_argument("--no-voice", dest="voice", action="store_false", help="don't listen, even if voice is on in settings")
     p.add_argument("--voice-file", default=None, help="play a 16-bit WAV as if spoken (implies --voice; demos/tests)")
-    p.add_argument("--transcribe", choices=["auto", "local", "remote", "off"], default="auto",
+    p.add_argument("--transcribe", choices=["auto", "local", "server", "remote", "off"], default="auto",
                    help="speech-to-text: local faster-whisper (default when installed), remote OpenRouter audio "
                         "model, or off (send raw audio to an audio-capable policy model)")
     p.add_argument("--whisper-model", default="base", help="faster-whisper model: tiny, base, small, medium, large-v3-turbo, …")
@@ -98,7 +98,7 @@ def main(argv=None):
         transcriber = make_transcriber(args.transcribe, args.whisper_model, args.language, remote,
                                        caption_model=args.caption_model or None)
         if transcriber is None and not audio_native:
-            sys.exit("no speech-to-text available: pip install faster-whisper (or set OPENROUTER_API_KEY)")
+            sys.exit("no speech-to-text available: pip install faster-whisper, set OPENDIVE_ASR_URL to a Whisper server, or set OPENROUTER_API_KEY")
     elif args.voice and not audio_native:
         sys.exit(f"--transcribe off needs an audio-capable model; {model} can't hear")
     guard_model = args.guard_model

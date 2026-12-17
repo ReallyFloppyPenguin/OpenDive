@@ -136,7 +136,7 @@ you can read. Use a model that accepts images: OpenDive works from screenshots.
 | `--speed default\|fastest` | trade frame size and settling time for speed |
 | `--voice` | always-on microphone |
 | `--voice-file X.wav` | feed a recording instead of the mic (tests, demos) |
-| `--transcribe auto\|local\|remote\|off` | speech-to-text: local faster-whisper, an OpenRouter audio model, or none (raw audio to an audio model) |
+| `--transcribe auto\|local\|server\|remote\|off` | speech-to-text: local faster-whisper, an OpenAI-compatible Whisper server (`OPENDIVE_ASR_URL`, optional `OPENDIVE_ASR_MODEL`), an OpenRouter audio model, or none (raw audio to an audio model) |
 | `--whisper-model` / `--caption-model` | Whisper sizes for the final transcript (default `base`) and live captions (default `tiny`) |
 | `--language` | spoken language (default: auto-detect) |
 | `--transcript PATH` / `--no-transcript` | where the session transcript goes, or don't write one |
