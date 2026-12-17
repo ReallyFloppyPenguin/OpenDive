@@ -6,6 +6,8 @@ the same with open-source speech recognition running locally:
   LocalWhisper   faster-whisper (CTranslate2 Whisper), CPU int8 by default. Audio never
                  leaves the machine; works with every policy backend, including ones
                  that can't hear (Claude via the CLI).
+  ServerASR      any OpenAI-compatible /v1/audio/transcriptions server (whisper.cpp server,
+                 a local NPU/GPU Whisper, …): OPENDIVE_ASR_URL, optional OPENDIVE_ASR_MODEL.
   RemoteASR      an audio-capable model on OpenRouter (e.g. Nemotron Omni), as a fallback.
 
 VoicePipeline glues Mic → Transcriber: while you're still speaking it re-transcribes
@@ -73,9 +75,46 @@ class RemoteASR:
         return self.client.complete(msgs, max_tokens=200).strip()
 
 
+class ServerASR:
+    """An OpenAI-compatible transcription endpoint (POST {url}/v1/audio/transcriptions)."""
+    name = "server"
+
+    def __init__(self, url: str, model: str = "whisper-1", language: str | None = None,
+                 api_key: str | None = None, captions: bool = False):
+        import httpx
+        self.url = url.rstrip("/")
+        if not self.url.endswith("/v1"):
+            self.url += "/v1"
+        self.model_name = model
+        self.language = language
+        self.captions = captions
+        self.http = httpx.Client(timeout=60, headers={"Authorization": f"Bearer {api_key}"} if api_key else {})
+
+    def transcribe(self, pcm: bytes, partial: bool = False) -> str:
+        if partial and not self.captions:
+            return ""
+        data = {"model": self.model_name, "response_format": "json"}
+        if self.language:
+            data["language"] = self.language
+        r = self.http.post(f"{self.url}/audio/transcriptions", data=data,
+                           files={"file": ("speech.wav", pcm_to_wav(pcm), "audio/wav")})
+        r.raise_for_status()
+        text = (r.json().get("text") or "").strip()
+        return "" if text.lower() in _HALLUCINATIONS else text
+
+
 def make_transcriber(kind: str = "auto", whisper_model: str = "base", language: str | None = None,
                      remote_client=None, log=print, caption_model: str | None = "tiny"):
-    """kind: auto | local | remote | none."""
+    """kind: auto | local | server | remote | none."""
+    import os
+    server_url = os.environ.get("OPENDIVE_ASR_URL")
+    if kind == "server" or (kind == "auto" and server_url):
+        if not server_url:
+            raise RuntimeError("--transcribe server needs OPENDIVE_ASR_URL, e.g. http://127.0.0.1:8080/v1")
+        model = os.environ.get("OPENDIVE_ASR_MODEL", "whisper-1")
+        log(f"🗣  transcription: {model} at {server_url}")
+        return ServerASR(server_url, model, language, os.environ.get("OPENDIVE_ASR_KEY"),
+                         captions=os.environ.get("OPENDIVE_ASR_CAPTIONS") == "1")
     if kind in ("auto", "local"):
         try:
             t0 = time.monotonic()
